@@ -15,6 +15,8 @@ import { Toaster } from './utils/toast.js';
 import { MenuManager, h, checkIcon } from './utils/menu.js';
 import { fmtTime, fmtTimecodeShort, seekTarget, clamp, splitFileName } from './utils/time.js';
 import { resolveShortcut, stepVolume, SEEK_STEP_SECONDS, SHORTCUT_HELP } from './shortcuts.js';
+import { RotationController, isSideways } from './rotation.js';
+import { classifyFile, SUPPORTED_FORMATS_HINT } from './utils/mime-hints.js';
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -51,7 +53,8 @@ const els = {
   btnAudio: $('#btnAudioTrack'),
   btnShot: $('#btnShot'),
   btnLoop: $('#btnLoop'),
-  btnPip: $('#btnPip'),
+  btnRotateCw: $('#btnRotateCw'),
+  btnRotateCcw: $('#btnRotateCcw'),
   btnFullscreen: $('#btnFullscreen'),
   btnMore: $('#btnMore'),
   btnAi: $('#btnAi'),
@@ -91,6 +94,21 @@ const subtitles = new SubtitleController(els.video, {
 });
 
 const overlay = new SubtitleOverlay({ stage: els.stage, video: els.video, bottomOffset: 96 });
+
+// Owns the picture's rotation state and on-screen box. Display only: it never
+// touches the media, the playhead or the play/pause state.
+const rotation = new RotationController({
+  video: els.video,
+  stage: els.stage,
+  bar: els.bar,
+  onRotate: (angle) => {
+    if (typeof applyRotation === 'function') applyRotation(angle);
+    else {
+      els.app.dataset.rotation = String(angle);
+      els.bar.classList.toggle('is-sideways', isSideways(angle));
+    }
+  },
+});
 
 // Cue changes normally arrive through a `cuechange` event on the track, but the
 // event also has to fire to us while seeking and pausing; a light timer keeps the
@@ -220,17 +238,6 @@ function renderAi(state) {
 
 function renderCapabilities() {
   const caps = engine.capabilities();
-  if (!caps.pictureInPicture) {
-    els.app.dataset.pip = 'unsupported';
-    els.btnPip.setAttribute('aria-disabled', 'true');
-    els.btnPip.setAttribute('disabled', '');
-    els.btnPip.title = '画中画：当前环境不支持（document.pictureInPictureEnabled = false）';
-  } else {
-    els.app.dataset.pip = els.video === document.pictureInPictureElement ? 'active' : 'ready';
-    els.btnPip.removeAttribute('disabled');
-    els.btnPip.removeAttribute('aria-disabled');
-    els.btnPip.title = '画中画';
-  }
   if (!caps.fullscreen) {
     els.btnFullscreen.setAttribute('aria-disabled', 'true');
     els.btnFullscreen.title = '全屏：当前环境不支持 Fullscreen API';
@@ -261,6 +268,15 @@ async function loadMedia(file, via) {
     toast.show(`无法识别 “${file.name}”`, { tone: 'warn' });
     return false;
   }
+  // Refuse containers the platform cannot demux BEFORE creating a blob URL. Without
+  // this guard Chromium paints nothing at all, which reads to the user as "the
+  // player has sound but no picture".
+  const gate = classifyFile(file, (mime) => document.createElement('video').canPlayType(mime));
+  if (gate.status === 'unsupported') {
+    showError(`${file.name}：${gate.reason}。${SUPPORTED_FORMATS_HINT}`);
+    toast.show(`无法播放 ${file.name}：${gate.container} 容器不受支持`, { tone: 'err', duration: 4200 });
+    return false;
+  }
   renderBuffering(true);
   hideError();
   const previous = engine.file ? { file: engine.file, name: ui.mediaName, via: ui.loadedVia } : null;
@@ -271,9 +287,14 @@ async function loadMedia(file, via) {
     renderMediaState();
     renderTime();
     renderPlayState();
+    // A new file starts upright, as required by the rotation spec.
+    rotation.reset();
     const v = els.video;
-    const info = v.videoWidth ? `${v.videoWidth}×${v.videoHeight} · ${fmtTime(engine.duration)}` : `音频 · ${fmtTime(engine.duration)}`;
+    const info = v.videoWidth ? `${v.videoWidth}×${v.videoHeight} · ${fmtTime(engine.duration)}` : `仅音频 · ${fmtTime(engine.duration)}`;
     toast.show(`已打开 ${file.name} · ${info}`, { tone: 'ok' });
+    if (!v.videoWidth) {
+      toast.show('该文件不含视频画面（仅音频），控制栏中的画面相关按钮将不可用', { tone: 'warn', duration: 4200 });
+    }
     if (els.video.paused) {
       toast.show('浏览器阻止了自动播放，请按 Space 或点击播放', { tone: 'warn' });
     }
@@ -500,19 +521,36 @@ els.btnLoop.addEventListener('click', () => {
 
 els.btnFullscreen.addEventListener('click', toggleFullscreen);
 
-els.btnPip.addEventListener('click', async () => {
+// ---- Picture rotation (P0-UI-002) ----------------------------------------
+// Display only: the media file, the playhead and the playback state are untouched.
+els.btnRotateCcw.addEventListener('click', () => {
   if (!engine.hasMedia) return;
-  if (els.btnPip.hasAttribute('disabled')) {
-    toast.show('当前环境不支持画中画', { tone: 'warn' });
-    return;
-  }
-  try {
-    if (document.pictureInPictureElement) await document.exitPictureInPicture();
-    else await els.video.requestPictureInPicture();
-  } catch (err) {
-    toast.show(`画中画失败：${/** @type {Error} */ (err).message || '未知原因'}`, { tone: 'err' });
-  }
+  applyRotation(rotation.rotateCounterClockwise());
 });
+els.btnRotateCw.addEventListener('click', () => {
+  if (!engine.hasMedia) return;
+  applyRotation(rotation.rotateClockwise());
+});
+
+/**
+ * Reflect a rotation change in the UI. All visual state derives from
+ * `rotation.current`, so repeated clicks cannot accumulate transform error.
+ * @param {0|90|180|270} angle
+ */
+let lastAnnouncedRotation = 0;
+function applyRotation(angle) {
+  const sideways = isSideways(angle);
+  // Match the bar glyphs to the picture; labels and hit-boxes stay upright.
+  els.bar.classList.toggle('is-sideways', sideways);
+  els.btnRotateCw.title = `顺时针旋转 90° · 当前 ${angle}°`;
+  els.btnRotateCcw.title = `逆时针旋转 90° · 当前 ${angle}°`;
+  els.btnRotateCw.setAttribute('aria-label', `顺时针旋转 90°（当前 ${angle}°）`);
+  els.btnRotateCcw.setAttribute('aria-label', `逆时针旋转 90°（当前 ${angle}°）`);
+  if (angle !== lastAnnouncedRotation) {
+    lastAnnouncedRotation = angle;
+    toast.show(`画面旋转 ${angle}°`, { duration: 1400 });
+  }
+}
 
 els.btnAi.addEventListener('click', () => {
   const state = ai.toggle();
@@ -947,12 +985,6 @@ function buildMoreMenu() {
   const caps = engine.capabilities();
   fillMenu(menu, [
     {
-      label: '画中画',
-      meta: caps.pictureInPicture ? '可用' : '不支持',
-      disabled: !caps.pictureInPicture,
-      onClick: () => els.btnPip.click(),
-    },
-    {
       label: '全屏',
       meta: 'F',
       disabled: !caps.fullscreen,
@@ -1109,14 +1141,6 @@ engine.on('ratechange', () => {
   renderRate();
 });
 engine.on('volumechange', () => renderVolume());
-engine.on('enterpictureinpicture', () => {
-  els.app.dataset.pip = 'active';
-  els.btnPip.setAttribute('aria-pressed', 'true');
-});
-engine.on('leavepictureinpicture', () => {
-  els.app.dataset.pip = 'ready';
-  els.btnPip.setAttribute('aria-pressed', 'false');
-});
 engine.on('error', (info) => {
   if (!engine.hasMedia) return;
   showError(`播放错误：${info?.message ?? '未知错误'}`);
@@ -1158,11 +1182,32 @@ window.__aether = {
         const node = document.querySelector('.cue-overlay');
         if (!node) return null;
         const rect = node.getBoundingClientRect();
+        return { hidden: node.hidden, text: node.textContent, bottom: Math.round(rect.bottom), top: Math.round(rect.top) };
+      })(),
+      rotation: rotation.current,
+      picture: (() => {
+        // Report the layout the controller applied. The on-screen picture IS the
+        // element box after rotation, so the applied geometry is authoritative.
+        const layout = rotation.lastLayout;
+        if (!layout) return null;
+        const hostEl = els.video.parentElement || els.stage;
+        const hostRect = hostEl.getBoundingClientRect();
+        const derived = rotation.describeLayout(hostRect);
+        const barRect = els.bar.getBoundingClientRect();
         return {
-          hidden: node.hidden,
-          text: node.textContent,
-          bottom: Math.round(rect.bottom),
-          top: Math.round(rect.top),
+          angle: rotation.current,
+          transform: getComputedStyle(els.video).transform,
+          source: layout.source,
+          rotated: layout.rotated,
+          display: layout.display,
+          scale: layout.scale,
+          element: layout.element,
+          cssWidth: Math.round(parseFloat(els.video.style.width) || 0),
+          cssHeight: Math.round(parseFloat(els.video.style.height) || 0),
+          host: { x: Math.round(hostRect.x), y: Math.round(hostRect.y), w: Math.round(hostRect.width), h: Math.round(hostRect.height) },
+          barTop: Math.round(barRect.top),
+          controlBar: { x: Math.round(barRect.x), y: Math.round(barRect.y), w: Math.round(barRect.width), h: Math.round(barRect.height) },
+          ...derived,
         };
       })(),
       capabilities: engine.capabilities(),

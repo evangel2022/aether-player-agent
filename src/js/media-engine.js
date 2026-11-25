@@ -10,10 +10,17 @@
  */
 
 const PLAYABLE_HINT = /^(video|audio)\//i;
-const EXT_HINT = /\.(mp4|m4v|webm|ogv|ogg|mkv|mov|mp3|m4a|aac|wav|flac|opus|weba)$/i;
+/**
+ * "Could this be media at all?" — deliberately broad. It includes containers the
+ * platform cannot decode (.avi, .rmvb, .wmv, …) so that those files reach the
+ * decodability gate, which can explain the refusal by name. Only clearly unrelated
+ * files (documents, images, archives) are rejected here.
+ */
+const MEDIA_EXT_HINT =
+  /\.(mp4|m4v|mov|webm|ogv|ogg|ogm|mkv|avi|flv|wmv|asf|rm|rmvb|ts|m2ts|vob|3gp|mpg|mpeg|m2v|divx|xvid|mp3|m4a|aac|wav|flac|opus|weba|wma|ape|alac)$/i;
 
 /**
- * @typedef {'loadstart'|'loadedmetadata'|'canplay'|'play'|'pause'|'playing'|'ended'|'timeupdate'|'progress'|'ratechange'|'volumechange'|'error'|'waiting'|'seeking'|'seeked'|'durationchange'|'enterpictureinpicture'|'leavepictureinpicture'|'trackchange'} EngineEvent
+ * @typedef {'loadstart'|'loadedmetadata'|'canplay'|'play'|'pause'|'playing'|'ended'|'timeupdate'|'progress'|'ratechange'|'volumechange'|'error'|'waiting'|'seeking'|'seeked'|'durationchange'|'trackchange'} EngineEvent
  */
 
 export class MediaEngine {
@@ -74,8 +81,6 @@ export class MediaEngine {
       ['waiting', 'waiting'],
       ['seeking', 'seeking'],
       ['seeked', 'seeked'],
-      ['enterpictureinpicture', 'enterpictureinpicture'],
-      ['leavepictureinpicture', 'leavepictureinpicture'],
     ];
     for (const [native, bus] of relay) {
       this.video.addEventListener(native, () => this.emit(bus));
@@ -109,7 +114,7 @@ export class MediaEngine {
    * @returns {boolean}
    */
   static isProbablyMedia(file) {
-    return PLAYABLE_HINT.test(file.type) || EXT_HINT.test(file.name);
+    return PLAYABLE_HINT.test(file.type) || MEDIA_EXT_HINT.test(file.name);
   }
 
   /**
@@ -329,7 +334,6 @@ export class MediaEngine {
   /** Small capability report surfaced in the UI. */
   capabilities() {
     return {
-      pictureInPicture: Boolean(document.pictureInPictureEnabled) && typeof this.video.requestPictureInPicture === 'function',
       fullscreen: Boolean(document.fullscreenEnabled ?? document.webkitFullscreenEnabled),
       audioTracksApi: Boolean(/** @type {any} */ (this.video).audioTracks),
       textTracks: typeof this.video.addTextTrack === 'function',

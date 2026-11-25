@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="./styles/menus.css" />
 </head>
 <body>
-  <div class="app is-empty" id="app" data-ai="off" data-pip="unsupported">
+  <div class="app is-empty" id="app" data-ai="off" data-rotation="0">
     <!-- ============ Window chrome ============ -->
     <header class="titlebar" id="titlebar">
       <div class="traffic" role="group" aria-label="窗口按钮（视觉参考，不控制真实窗口）">
@@ -172,8 +172,11 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a6 6 0 0 1 6-6h7"/><path d="M14 3l3 3-3 3"/><path d="M20 12a6 6 0 0 1-6 6H7"/><path d="M10 21l-3-3 3-3"/></svg>
             </button>
 
-            <button class="ico" id="btnPip" type="button" aria-label="画中画" title="画中画" data-testid="btn-pip">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><rect class="fill" x="12" y="11" width="7" height="6" rx="1.6"/></svg>
+            <button class="ico ico--rot ccw" id="btnRotateCcw" type="button" aria-label="逆时针旋转 90°" title="逆时针旋转 90°" data-testid="btn-rotate-ccw">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 1 1 2.3 8.6"/><path d="M4 4v5h5"/></svg>
+            </button>
+            <button class="ico ico--rot cw" id="btnRotateCw" type="button" aria-label="顺时针旋转 90°" title="顺时针旋转 90°" data-testid="btn-rotate-cw">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9a8 8 0 1 0-2.3 8.6"/><path d="M20 4v5h-5"/></svg>
             </button>
 
             <button class="ico" id="btnFullscreen" type="button" aria-label="全屏 (F)" title="全屏 (F)" data-testid="btn-fullscreen">

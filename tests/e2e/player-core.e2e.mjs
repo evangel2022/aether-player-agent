@@ -516,35 +516,165 @@ describe('player-core E2E', () => {
     await close();
   });
 
-  it('TC-18 画中画能力探测', async () => {
+  it('TC-18 画面真实可见（合成页面像素），MP4 与 WebM 均通过', async () => {
+    const results = [];
+    for (const fixture of ['aether-test-720p.mp4', 'aether-test-clip.webm']) {
+      const { page, close } = await openPage();
+      await loadFixtureFile(page, fixture);
+      await page.waitForFunction(
+        () => {
+          const v = document.querySelector('#video');
+          return v.readyState >= 3 && v.videoWidth > 0;
+        },
+        null,
+        { timeout: 20000 },
+      );
+      await page.waitForTimeout(700);
+      const measured = await page.evaluate(() => {
+        const v = document.querySelector('#video');
+        const r = v.getBoundingClientRect();
+        const bar = document.querySelector('#bar').getBoundingClientRect();
+        const stage = document.querySelector('.stage').getBoundingClientRect();
+        return {
+          vw: v.videoWidth,
+          vh: v.videoHeight,
+          readyState: v.readyState,
+          paused: v.paused,
+          t: v.currentTime,
+          box: { x: r.x, y: r.y, w: r.width, h: r.height },
+          barTop: bar.top,
+          stage: { x: stage.x, y: stage.y, w: stage.width, h: stage.height },
+        };
+      });
+      // Composited-page sample: proves pixels are actually painted, which
+      // `paused === false` alone does not.
+      const clip = {
+        x: Math.max(0, Math.round(measured.box.x)) + 4,
+        y: Math.max(0, Math.round(measured.box.y)) + 4,
+        width: Math.max(1, Math.min(Math.round(measured.box.w) - 8, 1000)),
+        height: Math.max(1, Math.min(Math.round(measured.box.h) - 8, 240)),
+      };
+      const pixels = await page.evaluate(async (args) => {
+        const raw = atob(args.b64);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+        const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const c = document.createElement('canvas');
+        c.width = bmp.width;
+        c.height = bmp.height;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(bmp, 0, 0);
+        const d = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
+        let bright = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 90) bright += 1;
+        return { brightRatio: bright / (d.length / 4) };
+      }, { b64: (await page.screenshot({ clip })).toString('base64') });
+
+      const before = measured.t;
+      await page.waitForTimeout(900);
+      const after = await page.evaluate(() => document.querySelector('#video').currentTime);
+      const displayAspect = measured.box.w / measured.box.h;
+      const sourceAspect = measured.vw / measured.vh;
+      results.push({ fixture, measured, pixels, advanced: after - before, displayAspect, sourceAspect });
+      await close();
+    }
+
+    const ok = results.every(
+      (x) =>
+        x.measured.vw > 0 &&
+        x.measured.vh > 0 &&
+        x.measured.readyState >= 3 &&
+        x.measured.paused === false &&
+        x.advanced > 0.4 &&
+        x.pixels.brightRatio > 0.5 &&
+        Math.abs(x.displayAspect - x.sourceAspect) < 0.05 &&
+        x.measured.box.y + x.measured.box.h <= x.measured.barTop + 1 &&
+        x.measured.box.x >= x.measured.stage.x - 1 &&
+        x.measured.box.x + x.measured.box.w <= x.measured.stage.x + x.measured.stage.w + 1,
+    );
+    r.record('player-core: picture-rendering-guarantee', 'composited picture is visible for MP4 and WebM', {
+      ok,
+      expected: 'readyState≥3, playing, bright pixels > 50 %, aspect preserved, box inside stage and above bar',
+      actual: results
+        .map(
+          (x) =>
+            `${x.fixture}: ${x.measured.vw}×${x.measured.vh} ready=${x.measured.readyState} +=${x.advanced.toFixed(2)}s bright=${(x.pixels.brightRatio * 100).toFixed(1)}% aspect=${x.displayAspect.toFixed(3)}/${x.sourceAspect.toFixed(3)} aboveBar=${x.measured.box.y + x.measured.box.h <= x.measured.barTop + 1}`,
+        )
+        .join(' || '),
+      evidence: 'test-artifacts/p0-002-diagnostics + screenshots/p0-002/*',
+    });
+    assert.ok(ok);
+  });
+
+  it('TC-18b 无法解码的容器（RMVB/AVI）被明确拒绝而不是黑屏', async () => {
+    const { page, close } = await openPage();
+    const names = ['legacy-show.rmvb', 'old-clip.avi'];
+    const outcomes = [];
+    for (const name of names) {
+      const dt = await page.evaluateHandle((fileName) => {
+        const d = new DataTransfer();
+        // Small realistic-looking header so the file is non-empty.
+        d.items.add(new File([new Uint8Array([0x2e, 0x52, 0x4d, 0x46, 0, 1, 2, 3])], fileName, { type: '' }));
+        return d;
+      }, name);
+      await page.evaluate(() => {
+        const box = document.querySelector('#errorBox');
+        if (box) box.hidden = true;
+      });
+      await page.dispatchEvent('#stage', 'dragenter', { dataTransfer: dt });
+      await page.dispatchEvent('#stage', 'drop', { dataTransfer: dt });
+      await page.waitForTimeout(800);
+      outcomes.push({
+        name,
+        visible: await page.evaluate(() => !document.querySelector('#errorBox').hidden),
+        message: (await page.locator('#errorMsg').textContent()) || '',
+        hasMedia: (await appState(page)).hasMedia,
+        pipFree: await page.evaluate(() => !document.querySelector('[id*="ip" i][id*="picture" i]')),
+      });
+    }
+    const ok = outcomes.every(
+      (o) => o.visible && /RealMedia|AVI/.test(o.message) && o.hasMedia === false && /MP4|WebM/.test(o.message),
+    );
+    r.record('platform-integration: container-decodability-gate', 'unsupported containers are refused with a named reason', {
+      ok,
+      expected: 'error names the container family and lists supported formats; hasMedia stays false',
+      actual: outcomes.map((o) => `${o.name}: visible=${o.visible} hasMedia=${o.hasMedia} msg="${o.message.slice(0, 46)}…"`).join(' | '),
+      evidence: 'error overlay DOM assertions',
+    });
+    assert.ok(ok);
+    await close();
+  });
+
+  it('TC-18c 画中画已彻底移除，全屏仍正常', async () => {
     const { page, close } = await openPage();
     await loadSample(page);
-    const caps = (await appState(page)).capabilities;
-    const disabled = await page.locator('#btnPip').isDisabled();
-    // Exercise the real API path where available.
-    let pipResult = 'not attempted';
-    if (caps.pictureInPicture) {
-      const box = await page.locator('#btnPip').boundingBox();
-      const ip = await page.evaluate(async () => {
-        const v = document.querySelector('#video');
-        try {
-          await v.requestPictureInPicture();
-          const active = Boolean(document.pictureInPictureElement);
-          await document.exitPictureInPicture();
-          return { ok: true, active, box: v.getBoundingClientRect().toJSON() };
-        } catch (err) {
-          return { ok: false, message: String(err) };
-        }
-      });
-      pipResult = JSON.stringify(ip);
-      void box;
-    }
-    const ok = caps.pictureInPicture ? disabled === false && pipResult.includes('"ok":true') : disabled === true;
-    r.record('platform-integration: capability-reporting', 'PiP availability mirrored in the control', {
+    const surface = await page.evaluate(async () => {
+      const ids = [...document.querySelectorAll('[id]')].map((el) => el.id.toLowerCase());
+      const attrs = [...document.querySelectorAll('*')].filter((el) =>
+        [...el.attributes].some((a) => /picture.?in.?picture|data-pip/i.test(a.name) || /picture.?in.?picture/i.test(a.value)),
+      ).length;
+      document.querySelector('#btnMore').click();
+      await new Promise((r) => setTimeout(r, 250));
+      const menuText = document.querySelector('#menu-more').textContent || '';
+      document.querySelector('#btnMore').click();
+      return {
+        pipIds: ids.filter((id) => id.includes('pip')),
+        pipAttrs: attrs,
+        menuMentionsPip: /画中画|picture.?in.?picture/i.test(menuText),
+        capabilityField: Object.prototype.hasOwnProperty.call(window.__aether.state.capabilities, 'pictureInPicture'),
+      };
+    });
+    await page.click('#btnFullscreen');
+    await page.waitForFunction(() => Boolean(document.fullscreenElement), null, { timeout: 5000 });
+    const fsWorks = await page.evaluate(() => Boolean(document.fullscreenElement));
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600);
+    const ok = surface.pipIds.length === 0 && surface.pipAttrs === 0 && !surface.menuMentionsPip && !surface.capabilityField && fsWorks;
+    r.record('player-ui: picture-in-picture (removed)', 'no PiP surface remains; fullscreen unaffected', {
       ok,
-      expected: 'PiP supported → enabled control and API round trip succeeds',
-      actual: `capability=${caps.pictureInPicture}, controlDisabled=${disabled}, api=${pipResult}`,
-      evidence: 'requestPictureInPicture round trip',
+      expected: 'no PiP id/attribute, no menu entry, no capability field, fullscreen still enters',
+      actual: JSON.stringify({ ...surface, fsWorks }),
+      evidence: 'DOM + menu scan; unit guard tests/unit/p0-002-guards.test.mjs',
     });
     assert.ok(ok);
     await close();

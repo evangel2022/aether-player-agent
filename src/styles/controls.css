@@ -350,6 +350,19 @@
   50% { transform: rotate(12deg) scale(1.08); }
 }
 
+/* ---------- Rotation glyphs ----------
+   At 90°/270° the picture is sideways, so the one-shot glyph inside each button is
+   drawn oriented with the picture (matching how a user turns a phone to watch). Only
+   the SVG rotates: labels, tooltips, focus rings and hit-boxes stay upright. */
+.app[data-rotation="90"] #bar .ico > svg,
+.app[data-rotation="270"] #bar .ico > svg {
+  transform: rotate(90deg);
+}
+.app[data-rotation="90"] #bar .ico,
+.app[data-rotation="270"] #bar .ico { transition: background 140ms var(--ease), color 140ms var(--ease); }
+.app[data-rotation="90"] #bar .ico > svg,
+.app[data-rotation="270"] #bar .ico > svg { transition: transform 180ms var(--ease); }
+
 /* ---------- Responsive collapse ---------- */
 
 @media (max-width: 1180px) {
@@ -378,7 +391,7 @@
 
 @media (max-width: 760px) {
   .controls { padding: 0 8px 8px; }
-  .stage { padding-bottom: 74px; }
+  .stage { padding-bottom: 78px; }
   .bar { padding: 6px 8px 4px; border-radius: 13px; }
   .divider { display: none; }
   .row { gap: 2px; }
@@ -394,7 +407,6 @@
 }
 
 @media (max-width: 520px) {
-  #btnPip,
   #btnAudioTrack { display: none; }
   .time { display: none; }
 }
@@ -402,3 +414,9 @@
 /* Fullscreen: keep the bar low-opacity and a bit wider */
 .app:fullscreen .bar { max-width: 1320px; }
 .app:fullscreen.controls-hidden .controls { opacity: 0; }
+/* ---------- Stage lane guarantee ----------
+   The lane reserved under the picture is a fixed 86px, while the bar measures ~68px
+   plus up to 24px of inward padding. The lane must therefore always be larger than
+   the bar's visual footprint; keep bar padding tight so the 18px gap holds at every
+   breakpoint. */
+.bar { padding-bottom: 6px; }

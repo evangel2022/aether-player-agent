@@ -175,7 +175,7 @@ body {
   /* Reserve the floating bar's lane as padding, not as a layout child: the video
      wrapper is the (only) in-flow element and is stretched into the padded box,
      so its height is exactly the space above the bar. */
-  padding-bottom: 86px;
+  padding-bottom: 80px; /* bar (68px) + clearance */
 }
 
 .video-wrap {
@@ -186,11 +186,201 @@ body {
 }
 
 .video {
+  /* The picture box (position, size, transform) is owned entirely by rotation.js.
+     Nothing here may size or place the element: a stylesheet `max-width: 100%`
+     silently clamps the rotated square and fights the controller, and `width:auto`
+     lets a late layout pass double the box. */
   display: block;
-  /* Block-level media default to width:100%; max-width/max-height + object-fit
-     keeps the intrinsic aspect ratio inside the stage above the control bar. */
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  outline: none;
+  object-fit: contain;
+  transform-origin: 50% 50%;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background:
+    radial-gradient(1100px 620px at 50% -12%, #182033 0%, transparent 62%),
+    radial-gradient(900px 520px at 50% 118%, #101521 0%, transparent 60%),
+    var(--bg-root);
+  color: var(--tx-1);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+  user-select: none;
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- App window ---------- */
+
+.app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+  background: linear-gradient(180deg, var(--bg-window) 0%, var(--bg-window-2) 100%);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* When the window floats inside a larger page (E2E viewport), the window keeps
+   its macOS-like rounded silhouette with breathing room around it. */
+@media (min-width: 900px) and (min-height: 640px) {
+  .app {
+    max-width: 1560px;
+    height: calc(100dvh - 32px);
+    margin: 16px auto;
+    border-radius: var(--window-radius);
+    border: 1px solid var(--line-soft);
+    box-shadow: var(--shadow-window);
+  }
+}
+
+/* ---------- Title bar ---------- */
+
+.titlebar {
+  position: relative;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  flex: 0 0 44px;
+  padding: 0 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.012));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(18px);
+  transition: opacity var(--speed) var(--ease);
+}
+
+.traffic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+}
+
+.dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: default;
+  color: rgba(0, 0, 0, 0.62);
+  font: 700 9px/1 var(--font-ui);
+  transition: filter 120ms var(--ease), transform 120ms var(--ease);
+}
+.dot span { opacity: 0; transition: opacity 120ms var(--ease); line-height: 1; transform: translateY(-0.5px); }
+.traffic:hover .dot span { opacity: 1; }
+.dot:active { transform: scale(0.9); }
+.dot:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.dot-close { background: var(--tl-close); }
+.dot-min { background: var(--tl-min); }
+.dot-max { background: var(--tl-max); }
+
+.titlebar__center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  justify-self: center;
+}
+
+.titlebar__title {
+  max-width: min(46vw, 560px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--tx-1);
+}
+
+.titlebar__chip {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--tx-3);
+  text-transform: uppercase;
+}
+
+.titlebar__right { justify-self: end; display: flex; align-items: center; gap: 6px; }
+
+.titlebar__btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--tx-2);
+  cursor: pointer;
+  transition: background var(--speed) var(--ease), color var(--speed) var(--ease);
+}
+.titlebar__btn:hover { background: var(--hover); color: var(--tx-1); }
+.titlebar__btn:active { background: var(--hover-strong); }
+.titlebar__btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.titlebar__btn:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+
+/* ---------- Stage ---------- */
+
+
+.video-wrap {
+  position: relative;
   width: 100%;
   height: 100%;
+  min-height: 0;
+}
+
+.video {
+  display: block;
+  /* The picture box itself (width/height/transform) is owned by rotation.js, which
+     sizes and re-fits it on resize, browser zoom, fullscreen and metadata changes.
+     These are only the defaults used before the first media is decoded.
+     No border and no content-box padding: the rotated picture is a square whose side
+     can equal the host width, and a border would make it overflow and wrap. */
+  box-sizing: border-box;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: auto;
+  height: auto;
   max-width: 100%;
   max-height: 100%;
   margin: 0;
@@ -198,6 +388,7 @@ body {
   background: transparent;
   outline: none;
   object-fit: contain;
+  transform-origin: 50% 50%;
 }
 
 .app.is-empty .video { display: none; }

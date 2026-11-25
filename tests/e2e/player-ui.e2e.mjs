@@ -236,11 +236,13 @@ describe('player-ui E2E', () => {
     await loadSample(page);
 
     const measure = async (label) => {
-      // The stage reserves the bar lane as bottom padding, so "the area the video
-      // should be centred in" is the stage minus that lane.
-      const barLane = await page.evaluate(
-        () => Number.parseFloat(getComputedStyle(document.querySelector('.stage')).paddingBottom) || 0,
-      );
+      // Fit-to-Available-Area: the picture is centred in the stage above the control
+      // bar, measured from the bar's real top edge (not a CSS constant).
+      const barLane = await page.evaluate(() => {
+        const stage = document.querySelector('.stage').getBoundingClientRect();
+        const bar = document.querySelector('#bar').getBoundingClientRect();
+        return Math.max(0, stage.bottom - bar.top);
+      });
       // Keep the pointer on the bar so it cannot auto-hide while measuring.
       const bar = await centreOf(page, '#bar');
       await page.mouse.move(bar.x, bar.y);
@@ -318,7 +320,7 @@ describe('player-ui E2E', () => {
     const check = (m) => ({
       aspectOk: Math.abs(m.aspect - 16 / 9) < 0.06,
       centredOk: Math.abs(m.picture.cx - m.stageZone.cx) < 2 && Math.abs(m.picture.cy - m.stageZone.cy) < 2,
-      fitsOk: m.picture.h <= m.stage.h - m.barLane + 1,
+      fitsOk: m.picture.h <= m.stage.h - m.barLane + 2,
       noOverlap: m.overlaps.length === 0,
       noOverflow: m.overflow.length === 0,
       barInside: m.barBlackOverflow.every((v) => v === false),

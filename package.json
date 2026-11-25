@@ -12,8 +12,8 @@
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
     "test": "node --test tests/unit/*.test.mjs",
-    "test:e2e": "node --test --test-concurrency=1 tests/e2e/player-core.e2e.mjs tests/e2e/player-ui.e2e.mjs tests/e2e/visual.e2e.mjs",
-    "test:all": "node --test tests/unit/*.test.mjs && node --test --test-concurrency=1 tests/e2e/player-core.e2e.mjs tests/e2e/player-ui.e2e.mjs tests/e2e/visual.e2e.mjs"
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e/player-core.e2e.mjs tests/e2e/rotation.e2e.mjs tests/e2e/fit-area.e2e.mjs tests/e2e/player-ui.e2e.mjs tests/e2e/visual.e2e.mjs",
+    "test:all": "node --test tests/unit/*.test.mjs && node --test --test-concurrency=1 tests/e2e/player-core.e2e.mjs tests/e2e/rotation.e2e.mjs tests/e2e/fit-area.e2e.mjs tests/e2e/player-ui.e2e.mjs tests/e2e/visual.e2e.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.56.1"

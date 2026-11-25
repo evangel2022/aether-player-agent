@@ -1,0 +1,11 @@
+1
+00:00:00,000 --> 00:00:06,500
+AETHER TEST MEDIA — synthetic fixture, not real footage.
+
+2
+00:00:06,500 --> 00:00:13,500
+Chapter 2: control bar hover / keyboard shortcuts.
+
+3
+00:00:13,500 --> 00:00:19,500
+Chapter 3: subtitles, audio tracks, AI toggle.

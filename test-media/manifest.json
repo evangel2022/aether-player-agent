@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2026-11-25T10:03:30.859Z",
+  "note": "Synthetic fixtures — NOT real footage.",
+  "files": [
+    {
+      "name": "aether-test-720p.mp4",
+      "bytes": 2195206,
+      "sha256": "325f6ff60d7efaaa84165c9570d028c5acc48abfe765f6c206e1dcec25b1222a"
+    },
+    {
+      "name": "aether-test-clip.webm",
+      "bytes": 988125,
+      "sha256": "4afc3e3f81fa42ded41f9b3b1335e62c7522ab0ffab01914d90a6de5fb97526c"
+    },
+    {
+      "name": "aether-test-720p.srt",
+      "bytes": 255,
+      "sha256": "95ed155dbf9ff464072d497e14d671b30e7ff64b0bd7013b7a09a95eefecca3f"
+    },
+    {
+      "name": "aether-test-720p.vtt",
+      "bytes": 263,
+      "sha256": "9486c4bb3a1f8b3eada2619c03471030484deb36de3a131b5e4a644a80391ab7"
+    }
+  ]
+}

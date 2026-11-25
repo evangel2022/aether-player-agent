@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Aether Player Agent — P0 UI Demo</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23131827'/%3E%3Cpath d='M16 7l2.4 6.1L24.5 16l-6.1 2.4L16 24.5l-2.4-6.1L7.5 16l6.1-2.9z' fill='%234c8dff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/app.css" />
+  <link rel="stylesheet" href="./styles/controls.css" />
+  <link rel="stylesheet" href="./styles/menus.css" />
+</head>
+<body>
+  <div class="app is-empty" id="app" data-ai="off" data-pip="unsupported">
+    <!-- ============ Window chrome ============ -->
+    <header class="titlebar" id="titlebar">
+      <div class="traffic" role="group" aria-label="窗口按钮（视觉参考，不控制真实窗口）">
+        <button class="dot dot-close" data-traffic="close" type="button" aria-label="关闭（视觉参考）" title="关闭（视觉参考）"><span>×</span></button>
+        <button class="dot dot-min" data-traffic="min" type="button" aria-label="最小化（视觉参考）" title="最小化（视觉参考）"><span>−</span></button>
+        <button class="dot dot-max" data-traffic="fullscreen-instead" type="button" aria-label="放大（进入全屏）" title="放大（进入全屏）"><span>+</span></button>
+      </div>
+      <div class="titlebar__center">
+        <span class="titlebar__title" id="mediaTitle">Aether Player Agent</span>
+        <span class="titlebar__chip">P0 UI Demo</span>
+      </div>
+      <div class="titlebar__right">
+        <button class="titlebar__btn" id="btnOpenTop" type="button" title="打开媒体文件 (Ctrl+O)" aria-label="打开媒体文件">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ============ Video stage ============ -->
+    <main class="stage" id="stage" aria-label="视频区域">
+      <!-- The wrapper is the stage's only in-flow grid child; everything else is
+           absolutely positioned so the scene graph cannot outgrow the stage. -->
+      <div class="video-wrap" id="videoWrap">
+        <video id="video" class="video" playsinline preload="metadata" controllist="nodownload" aria-label="视频"></video>
+        <div class="shade" aria-hidden="true"></div>
+
+        <!-- Empty state -->
+        <section class="empty" id="emptyState" aria-label="初始界面">
+          <div class="empty__mark" aria-hidden="true">
+            <svg viewBox="0 0 64 64"><rect x="4" y="10" width="56" height="40" rx="8"/><path d="M26 22l14 8-14 8z"/></svg>
+          </div>
+          <h1 class="empty__title">Aether Player Agent</h1>
+          <p class="empty__sub">拖放视频或音频文件到窗口，或选择本地文件开始播放</p>
+          <div class="empty__actions">
+            <button class="btn btn--primary" id="btnOpenEmpty" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span>打开文件</span>
+            </button>
+            <button class="btn btn--ghost" id="btnLoadSample" type="button" title="载入带水印的合成测试素材（非真实影片）">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>
+              <span>载入测试素材</span>
+            </button>
+          </div>
+          <p class="empty__hint">支持 MP4 / WebM / OGG / MP3 / M4A / WAV 等浏览器可解码格式 · 文件不会上传，仅在本机播放</p>
+        </section>
+      </div>
+
+      <!-- AI sim badge (only visible when the simulated enhancement is on) -->
+      <div class="ai-badge" id="aiBadge" role="status" aria-live="polite">
+        <span class="ai-badge__dot"></span>
+        <span class="ai-badge__text">AI 模拟 · 尚未连接真实模型</span>
+      </div>
+
+      <!-- Drag overlay -->
+      <div class="dropzone" id="dropzone" aria-hidden="true">
+        <div class="dropzone__inner">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>
+          <span>松开以播放</span>
+        </div>
+      </div>
+
+      <!-- Error overlay -->
+      <div class="errorbox" id="errorBox" role="alert" hidden>
+        <strong class="errorbox__title">无法播放</strong>
+        <span class="errorbox__msg" id="errorMsg"></span>
+        <button class="btn btn--ghost btn--sm" id="btnErrorDismiss" type="button">关闭</button>
+      </div>
+
+      <!-- Big center play cue (visible when paused with media loaded) -->
+      <button class="cue" id="cuePlay" type="button" aria-label="播放">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>
+      </button>
+
+      <!-- Buffering spinner -->
+      <div class="spinner" id="spinner" aria-hidden="true"><span></span></div>
+    </main>
+
+    <!-- ============ Floating control bar ============ -->
+    <footer class="controls" id="controls" role="region" aria-label="播放控制栏">
+      <div class="bar" id="bar">
+        <!-- progress -->
+        <div class="scrub" id="scrub" role="slider" tabindex="0" aria-label="播放进度"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="00:00 / 00:00">
+          <div class="scrub__track">
+            <div class="scrub__buffered" id="scrubBuffered"></div>
+            <div class="scrub__played" id="scrubPlayed"><span class="scrub__thumb"></span></div>
+          </div>
+          <div class="scrub__tip" id="scrubTip">00:00</div>
+        </div>
+
+        <div class="row">
+          <!-- transport -->
+          <div class="group group--transport">
+            <button class="ico" id="btnPlay" type="button" aria-label="播放 / 暂停 (Space)" title="播放 / 暂停 (Space)" data-testid="btn-play">
+              <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>
+              <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+            </button>
+            <button class="ico" id="btnBack" type="button" aria-label="后退 5 秒 (←)" title="后退 5 秒 (←)" data-testid="btn-back">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6l-6 6 6 6"/><path d="M19 6l-6 6 6 6"/></svg>
+              <span class="ico__tag">5</span>
+            </button>
+            <button class="ico" id="btnForward" type="button" aria-label="前进 5 秒 (→)" title="前进 5 秒 (→)" data-testid="btn-forward">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6l6 6-6 6"/><path d="M5 6l6 6-6 6"/></svg>
+              <span class="ico__tag">5</span>
+            </button>
+            <button class="ico" id="btnStop" type="button" aria-label="停止" title="停止并回到起点" data-testid="btn-stop">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+            </button>
+          </div>
+
+          <span class="divider" aria-hidden="true"></span>
+
+          <!-- time -->
+          <div class="time" id="time" aria-live="off">
+            <span class="time__cur" id="timeCur" data-testid="time-current">00:00</span>
+            <span class="time__sep">/</span>
+            <span class="time__dur" id="timeDur" data-testid="time-duration">00:00</span>
+          </div>
+
+          <span class="divider" aria-hidden="true"></span>
+
+          <!-- volume -->
+          <div class="group group--volume">
+            <button class="ico" id="btnMute" type="button" aria-label="静音 (M)" title="静音 (M)" aria-pressed="false" data-testid="btn-mute">
+              <svg class="v-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+              <svg class="v-mid" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>
+              <svg class="v-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z"/><path d="M16 9l5 6M21 9l-5 6"/></svg>
+            </button>
+            <input class="volume" id="volume" type="range" min="0" max="100" step="1" value="80"
+                   aria-label="音量" data-testid="volume" />
+          </div>
+
+          <span class="divider" aria-hidden="true"></span>
+
+          <!-- secondary controls: shown in order of importance -->
+          <div class="group group--extra">
+            <button class="ico ico--label" id="btnRate" type="button" aria-haspopup="menu" aria-expanded="false"
+                    aria-label="播放倍速" title="播放倍速" data-testid="btn-rate" data-menu-trigger="rate">
+              <span class="ico__rate" id="rateLabel">1×</span>
+            </button>
+
+            <button class="ico" id="btnSubtitles" type="button" aria-haspopup="menu" aria-expanded="false"
+                    aria-label="字幕" title="字幕" data-testid="btn-subtitles" data-menu-trigger="subtitles">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 12h4M13 15h4"/></svg>
+            </button>
+
+            <button class="ico" id="btnAudioTrack" type="button" aria-haspopup="menu" aria-expanded="false"
+                    aria-label="音轨" title="音轨" data-testid="btn-audiotrack" data-menu-trigger="audiotrack">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
+            </button>
+
+            <button class="ico" id="btnShot" type="button" aria-label="截图" title="截图（保存当前帧）" data-testid="btn-shot">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>
+            </button>
+
+            <button class="ico" id="btnLoop" type="button" aria-label="循环播放" title="循环播放" aria-pressed="false" data-testid="btn-loop">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a6 6 0 0 1 6-6h7"/><path d="M14 3l3 3-3 3"/><path d="M20 12a6 6 0 0 1-6 6H7"/><path d="M10 21l-3-3 3-3"/></svg>
+            </button>
+
+            <button class="ico" id="btnPip" type="button" aria-label="画中画" title="画中画" data-testid="btn-pip">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><rect class="fill" x="12" y="11" width="7" height="6" rx="1.6"/></svg>
+            </button>
+
+            <button class="ico" id="btnFullscreen" type="button" aria-label="全屏 (F)" title="全屏 (F)" data-testid="btn-fullscreen">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+            </button>
+
+            <button class="ico" id="btnMore" type="button" aria-haspopup="menu" aria-expanded="false"
+                    aria-label="更多操作" title="更多操作" data-testid="btn-more" data-menu-trigger="more">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle class="fill" cx="5" cy="12" r="1.7"/><circle class="fill" cx="12" cy="12" r="1.7"/><circle class="fill" cx="19" cy="12" r="1.7"/></svg>
+            </button>
+          </div>
+
+          <span class="divider divider--last" aria-hidden="true"></span>
+
+          <!-- AI -->
+          <button class="ai" id="btnAi" type="button" aria-pressed="false" data-testid="btn-ai"
+                  title="一键画面处理（模拟状态 · 尚未连接真实 AI 模型）">
+            <svg class="ai__spark" viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path class="fill" d="M18.5 14l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>
+            <span class="ai__label" id="aiLabel" data-testid="ai-label">一键画面处理</span>
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- ============ Popover menus ============ -->
+    <div class="menu-layer" id="menuLayer" hidden>
+      <!-- rate -->
+      <div class="menu" id="menu-rate" role="menu" aria-label="播放倍速" hidden></div>
+      <!-- subtitles -->
+      <div class="menu" id="menu-subtitles" role="menu" aria-label="字幕" hidden></div>
+      <!-- audio tracks -->
+      <div class="menu" id="menu-audiotrack" role="menu" aria-label="音轨" hidden></div>
+      <!-- more -->
+      <div class="menu" id="menu-more" role="menu" aria-label="更多操作" hidden></div>
+    </div>
+
+    <!-- hidden native file inputs -->
+    <input type="file" id="fileMedia" class="sr-only" accept="video/*,audio/*,.mkv,.mp4,.m4v,.webm,.ogv,.mp3,.m4a,.aac,.wav,.flac,.opus,.ogg" multiple />
+    <input type="file" id="fileSubtitle" class="sr-only" accept=".vtt,.srt,text/vtt,application/x-subrip,text/plain" multiple />
+
+    <!-- toasts -->
+    <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+    <!-- fullscreen fallback helper -->
+    <div class="fs-unavailable" id="fsHint" hidden>当前环境不支持全屏 API</div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

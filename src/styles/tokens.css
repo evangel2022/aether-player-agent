@@ -1,0 +1,64 @@
+/* ==========================================================================
+   Aether Player Agent — design tokens
+   Dark, QuickTime-inspired surface. Generic values only: no Apple assets.
+   ========================================================================== */
+
+:root {
+  /* Ground */
+  --bg-root: #05060a;
+  --bg-window: #0b0d13;
+  --bg-window-2: #0e1119;
+  --bg-stage: #000;
+  --window-radius: 14px;
+
+  /* Hairlines & separators */
+  --line-soft: rgba(255, 255, 255, 0.08);
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.2);
+
+  /* Text */
+  --tx-1: rgba(255, 255, 255, 0.94);
+  --tx-2: rgba(255, 255, 255, 0.66);
+  --tx-3: rgba(255, 255, 255, 0.44);
+
+  /* Accent (AI / primary) */
+  --accent: #3d82f7;
+  --accent-hi: #5a97ff;
+  --accent-lo: #2f6fe0;
+  --accent-ai-1: #4c8dff;
+  --accent-ai-2: #8b5cf6;
+
+  /* Traffic lights */
+  --tl-close: #ff5f57;
+  --tl-min: #febc2e;
+  --tl-max: #28c840;
+
+  /* Frosted bar */
+  --frost-bg: rgba(24, 27, 36, 0.62);
+  --frost-bg-strong: rgba(20, 23, 31, 0.86);
+  --frost-blur: 22px;
+  --frost-sat: 160%;
+  --bar-radius: 16px;
+  --control-radius: 9px;
+
+  /* Hover / active surfaces */
+  --hover: rgba(255, 255, 255, 0.1);
+  --hover-strong: rgba(255, 255, 255, 0.16);
+
+  /* Sizing */
+  --bar-gap: 10px;
+  --bar-pad-x: 10px;
+  --bar-pad-y: 8px;
+  --ico: 30px;
+  --speed: 200ms;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* Elevation */
+  --shadow-window: 0 26px 70px rgba(0, 0, 0, 0.6), 0 2px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-bar: 0 14px 38px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.07) inset;
+  --shadow-menu: 0 20px 54px rgba(0, 0, 0, 0.62), 0 1px 0 rgba(255, 255, 255, 0.07) inset;
+
+  --font-ui: "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI",
+    "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "SF Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+}

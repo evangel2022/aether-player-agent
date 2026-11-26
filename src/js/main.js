@@ -17,6 +17,7 @@ import { fmtTime, fmtTimecodeShort, seekTarget, clamp, splitFileName } from './u
 import { resolveShortcut, stepVolume, SEEK_STEP_SECONDS, SHORTCUT_HELP } from './shortcuts.js';
 import { RotationController, isSideways } from './rotation.js';
 import { classifyFile, SUPPORTED_FORMATS_HINT } from './utils/mime-hints.js';
+import { NativeMode } from './native-mode.js';
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -1238,3 +1239,28 @@ if (typeof ResizeObserver === 'function') {
   new ResizeObserver(() => syncCueBottom()).observe(els.bar);
 }
 document.addEventListener('fullscreenchange', syncCueBottom);
+// ---------------------------------------------------------------------------
+// Native host mode (P1-2G Phase 1)
+//
+// Only active when the page runs inside AetherPlayer.Host (chrome.webview present).
+// In a plain browser this block does nothing, so P0 behaviour is unchanged.
+// libmpv owns the video surface in native mode, so the page's MediaEngine stays idle
+// and the "open" buttons are routed to the host's native file dialog instead.
+// ---------------------------------------------------------------------------
+if (globalThis.chrome?.webview) {
+  const nativeMode = new NativeMode({
+    toast: { push: (message, kind) => toast.show(message, { tone: kind === 'warn' ? 'warn' : 'info' }) },
+    showError,
+    hideError,
+    onStatus: (status) => {
+      // Hide the empty-state panel as soon as the engine has a file in hand: leaving it
+      // up would draw the "drag a file here" prompt over the live video.
+      const state = String(status?.state ?? '').toLowerCase();
+      const hasMedia = status?.sawFileLoaded === true
+        || status?.sawFirstFrame === true
+        || ['loaded', 'firstframe', 'playing', 'paused', 'ended'].includes(state);
+      document.getElementById('app')?.classList.toggle('is-empty', !hasMedia);
+    },
+  });
+  nativeMode.activate([els.btnOpenTop, els.btnOpenEmpty]);
+}

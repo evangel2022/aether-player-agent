@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>AetherPlayer.Host</AssemblyName>
+    <RootNamespace>AetherPlayer.Host</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Per-monitor v2 DPI: the native window and the WebView2 surface must agree on
+       physical pixels, otherwise the UI is blurry on scaled displays. Configured here
+       (not in the manifest) because WinForms generates the manifest entry itself. -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- Keep the UI sources authoritative: the host only serves them, never compiles them. -->
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- The WebView2 package's buildTransitive targets unconditionally reference its WPF
+       assembly when UseWPF is false, which reports a benign WindowsBase 4.0 vs 5.0 clash.
+       Nothing WPF is loaded at runtime by this WinForms host, so the warning is noise. -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+    <!-- Deterministic builds make the produced host reproducible for audit. -->
+    <Deterministic>true</Deterministic>
+    <!-- LibraryImport source generation emits unsafe interop stubs. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Pinned exactly; no other third-party packages are referenced. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WinForms-only host: the package also ships WPF assemblies, which drag in a
+         second WindowsBase version and produce MSB3277 noise. Excluding the WPF half
+         keeps the reference graph to exactly what this host uses. -->
+    <Reference Remove="Microsoft.Web.WebView2.Wpf" />
+  </ItemGroup>
+
+</Project>

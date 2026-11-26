@@ -1,0 +1,56 @@
+/* ==========================================================================
+   Native host transparency layer
+   --------------------------------------------------------------------------
+   Loaded only in the native host (main.js appends it when chrome.webview is
+   present). In a plain browser this file is never requested, so the P0 page
+   keeps its original opaque appearance.
+
+   Why this exists: the native video surface sits BELOW the WebView2 layer.
+   An opaque page background hides it completely -- P1-2E measured 1 distinct
+   colour with an opaque host and 310 with a transparent one. Both the host
+   background AND these page layers must be transparent.
+
+   What stays opaque: the control bar, the title bar and the menus keep their
+   own backgrounds, so the UI still reads as the original design.
+   ========================================================================== */
+
+html,
+body {
+  background: transparent !important;
+}
+
+/* The app shell keeps its geometry but stops painting an opaque fill. */
+.app {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* The stage is the region that overlaps the native video surface. */
+.stage {
+  background: transparent !important;
+}
+
+/* The <video> element is unused in native mode (libmpv paints the surface),
+   so it must not cover the picture with its own black box. */
+.video {
+  background: transparent !important;
+}
+
+/* The empty state sits over the video area before media is opened; give it a
+   readable panel of its own rather than a full-bleed opaque backdrop. */
+.app.is-empty .empty {
+  background: rgba(11, 13, 19, 0.72);
+  border-radius: 12px;
+}
+
+.video-wrap {
+  background: transparent !important;
+}
+
+/* Restate the floating bar background explicitly so the overrides above can
+   never wash out the original control-bar treatment. */
+.bar {
+  background: rgba(20, 23, 32, 0.86) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}

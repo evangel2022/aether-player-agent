@@ -29,9 +29,74 @@ const STATE_LABELS = {
   failed: '播放失败',
 };
 
+/**
+ * States in which the engine still has a file open. Lower-case.
+ *
+ * 'ended' is deliberately excluded: reaching the end is the end of the session.
+ * libmpv clears the surface to its default background at that point, so treating
+ * 'ended' as "media is present" kept the empty state hidden over a flat rectangle.
+ * The engine now also drops sawFileLoaded/sawFirstFrame on every end reason, so the
+ * two signals agree.
+ */
+const MEDIA_STATES = Object.freeze(['loaded', 'firstframe', 'playing', 'paused']);
+
 /** @param {any} state */
 function labelFor(state) {
   return STATE_LABELS[String(state).toLowerCase()] ?? String(state);
+}
+
+/**
+ * Does this `player.status` payload mean media is loaded?
+ *
+ * Pure and exported so the unit tests exercise this exact function instead of a copy of
+ * its logic. The host sends camelCase keys (HostForm.WebJson); a PascalCase payload is a
+ * broken contract and is treated as "no media" rather than being quietly tolerated --
+ * a silent fallback would hide the next regression instead of failing loudly.
+ *
+ * @param {any} status
+ * @returns {boolean}
+ */
+export function statusHasMedia(status) {
+  if (!status || typeof status !== 'object') return false;
+  if (status.sawFileLoaded === true) return true;
+  if (status.sawFirstFrame === true) return true;
+
+  const state = String(status.state ?? '').toLowerCase();
+  return MEDIA_STATES.includes(state);
+}
+
+/**
+ * Normalises a status payload into the facts the UI branches on.
+ *
+ * @param {any} status
+ * @returns {{
+ *   hasMedia: boolean,
+ *   state: string,
+ *   isFailed: boolean,
+ *   isInvalidMedia: boolean,
+ *   isEnded: boolean,
+ *   isFirstFrame: boolean,
+ *   decodeErrors: number,
+ *   message: string,
+ *   failureDetail: string,
+ * }}
+ */
+export function describeStatus(status) {
+  const s = status && typeof status === 'object' ? status : {};
+  const state = typeof s.state === 'string' ? s.state : '';
+  const lower = state.toLowerCase();
+
+  return {
+    hasMedia: statusHasMedia(s),
+    state,
+    isFailed: lower === 'failed',
+    isInvalidMedia: lower === 'failed' && s.failureKind === 'MEDIA_INVALID',
+    isEnded: lower === 'ended',
+    isFirstFrame: lower === 'firstframe',
+    decodeErrors: Number.isFinite(s.decodeErrorCount) ? s.decodeErrorCount : 0,
+    message: typeof s.message === 'string' ? s.message : '',
+    failureDetail: typeof s.failureDetail === 'string' ? s.failureDetail : '',
+  };
 }
 
 export class NativeMode {
@@ -47,6 +112,7 @@ export class NativeMode {
     this.deps = deps;
     this.active = false;
     this.lastStatus = null;
+    this.lastWindowState = null;
     this._stylesheet = null;
   }
 
@@ -99,6 +165,162 @@ export class NativeMode {
     }
   }
 
+  // ---------------------------------------------------------------- transport
+  //
+  // These are the only playback verbs the native path exposes. The host owns the state;
+  // nothing here guesses the outcome, and every call returns the host's answer so a UI
+  // handler can react to a rejection instead of assuming success.
+
+  /**
+   * Toggles play/pause from the host's current state, not from a cached one.
+   *
+   * Asking the host each time costs one round trip but removes a whole class of inverted
+   * toggles: the cached status can lag behind a state change the user did not initiate
+   * (end of file, an error, a stop from elsewhere).
+   */
+  async togglePause() {
+    const reply = await hostBridge.getStatus();
+    const state = String(reply.payload?.state ?? '').toLowerCase();
+    const isPaused = state === 'paused';
+    const action = isPaused ? await hostBridge.resume() : await hostBridge.pause();
+    if (!action.ok) this._reportTransportFailure(action, '切换播放状态');
+    return action;
+  }
+
+  async pause() {
+    const reply = await hostBridge.pause();
+    if (!reply.ok) this._reportTransportFailure(reply, '暂停');
+    return reply;
+  }
+
+  async resume() {
+    const reply = await hostBridge.resume();
+    if (!reply.ok) this._reportTransportFailure(reply, '恢复播放');
+    return reply;
+  }
+
+  async stop() {
+    const reply = await hostBridge.stop();
+    if (!reply.ok) this._reportTransportFailure(reply, '停止');
+    return reply;
+  }
+
+  /** Seek to an absolute position in seconds. */
+  async seekTo(seconds) {
+    const reply = await hostBridge.seek(seconds);
+    if (!reply.ok) this._reportTransportFailure(reply, '跳转');
+    return reply;
+  }
+
+  /** Seek by a relative delta in seconds (the −5 s / +5 s buttons). */
+  async seekBy(deltaSeconds) {
+    const reply = await hostBridge.seekBy(deltaSeconds);
+    if (!reply.ok) this._reportTransportFailure(reply, '跳转');
+    return reply;
+  }
+
+  /** Sets the player volume (mpv 0..100 scale). @param {number} volume0to100 */
+  async setVolume(volume0to100) {
+    const reply = await hostBridge.setVolume(volume0to100);
+    if (!reply.ok) this._reportTransportFailure(reply, '调节音量');
+    return reply;
+  }
+
+  /** Mutes or unmutes. @param {boolean} mute */
+  async setMute(mute) {
+    const reply = await hostBridge.setMute(mute);
+    if (!reply.ok) this._reportTransportFailure(reply, '切换静音');
+    return reply;
+  }
+
+  /** Sets the playback speed. @param {number} rate */
+  async setRate(rate) {
+    const reply = await hostBridge.setRate(rate);
+    if (!reply.ok) this._reportTransportFailure(reply, '设置倍速');
+    return reply;
+  }
+
+  /** Enables or disables single-file looping. @param {boolean} loop */
+  async setLoop(loop) {
+    const reply = await hostBridge.setLoop(loop);
+    if (!reply.ok) this._reportTransportFailure(reply, '切换循环');
+    return reply;
+  }
+
+  /** Asks the host for its current window state. */
+  async getWindowState() {
+    const reply = await hostBridge.getWindowState();
+    if (reply.ok) this.lastWindowState = reply.payload ?? null;
+    return reply;
+  }
+
+  /** Enters or leaves native window fullscreen. @param {boolean} fullscreen */
+  async setFullscreen(fullscreen) {
+    const reply = await hostBridge.setFullscreen(fullscreen);
+    if (!reply.ok) this._reportTransportFailure(reply, '切换全屏');
+    return reply;
+  }
+
+  /** Sets display rotation in degrees (0/90/180/270). */
+  async setRotation(degrees) {
+    const reply = await hostBridge.setRotation(degrees);
+    if (!reply.ok) this._reportTransportFailure(reply, '旋转');
+    return reply;
+  }
+
+  /** Fetches the engine's current track table. */
+  async getTracks() {
+    return hostBridge.getTracks();
+  }
+
+  /** Selects an audio track id, or -1 to disable. */
+  async selectAudioTrack(id) {
+    const reply = await hostBridge.selectAudioTrack(id);
+    if (!reply.ok) this._reportTransportFailure(reply, '切换音轨');
+    return reply;
+  }
+
+  /** Selects a subtitle track id, or -1 to turn subtitles off. */
+  async selectSubtitle(id) {
+    const reply = await hostBridge.selectSubtitle(id);
+    if (!reply.ok) this._reportTransportFailure(reply, '切换字幕');
+    return reply;
+  }
+
+  /** Loads an external subtitle file the host selected. */
+  async loadSubtitle(path) {
+    const reply = await hostBridge.loadSubtitle(path);
+    if (!reply.ok) this._reportTransportFailure(reply, '加载字幕');
+    return reply;
+  }
+
+  /** Captures the current native frame. */
+  async screenshot(path) {
+    const reply = await hostBridge.screenshot(path);
+    if (!reply.ok) this._reportTransportFailure(reply, '截图');
+    return reply;
+  }
+
+  /** @param {any} reply @param {string} action */
+  _reportTransportFailure(reply, action) {
+    switch (reply.code) {
+      case 'NO_MEDIA_LOADED':
+        // Not an error the user needs a dialog for -- the controls are disabled in this
+        // state anyway. Log quietly so a real ordering bug stays discoverable.
+        this.deps.toast.push(`${action}失败：尚未打开媒体`, 'warn');
+        return;
+      case 'ENGINE_NOT_CONNECTED':
+      case 'ENGINE_DEPENDENCY_NOT_CONFIGURED':
+        this.deps.showError?.('播放引擎不可用，无法控制播放。');
+        return;
+      case 'INVALID_PAYLOAD':
+        this.deps.toast.push(`${action}失败：目标位置无效`, 'warn');
+        return;
+      default:
+        this.deps.toast.push(`${action}失败：${reply.message || '未知错误'}`, 'warn');
+    }
+  }
+
   /** Opens the host's native file picker, then asks the engine to play. */
   async openViaHost() {
     this.deps.hideError?.();
@@ -134,8 +356,24 @@ export class NativeMode {
   _onHostMessage(message) {
     switch (message.type) {
       case 'engine.unavailable':
-        this.deps.toast.push('播放引擎不可用：仅界面功能可用。', 'warn');
+        // A startup-time toast is gone within seconds, so anyone who opens the window a
+        // moment later sees a healthy-looking player whose open button silently does
+        // nothing. The host already computes a diagnostic listing every path it probed
+        // (LibmpvLocator.DescribeFailure), so surface it as a persistent error panel
+        // rather than losing it to a timed toast.
+        this.deps.showError?.(
+          (typeof message.message === 'string' && message.message.trim())
+            ? message.message
+            : '播放引擎不可用：仅界面功能可用。',
+        );
         break;
+
+      case 'host.windowState': {
+        const ws = message.payload ?? {};
+        this.lastWindowState = ws;
+        this.deps.onWindowState?.(ws);
+        break;
+      }
 
       case 'engine.ready':
         this.deps.toast.push('播放引擎已就绪。', 'ok');
@@ -144,32 +382,33 @@ export class NativeMode {
       case 'player.status': {
         const status = message.payload ?? {};
         this.lastStatus = status;
+        const facts = describeStatus(status);
         this.deps.onStatus?.(status);
 
         // A decode-error count is reported separately from playback failure: a damaged
         // file can play partway and still end cleanly.
-        if (status.decodeErrorCount > 0 && status.state !== 'Failed') {
+        if (facts.decodeErrors > 0 && !facts.isFailed) {
           this.deps.showError?.(
-            `解码错误 ${status.decodeErrorCount} 次，文件可能已损坏。`,
+            `解码错误 ${facts.decodeErrors} 次，文件可能已损坏。`,
           );
         }
 
-        if (status.state === 'Failed') {
+        if (facts.isFailed) {
           // Two distinct failure classes, so "the file is gone" never reads the same as
           // "the file is there but is not playable media".
-          if (status.failureKind === 'MEDIA_INVALID') {
+          if (facts.isInvalidMedia) {
             this.deps.showError?.(
-              `该文件存在，但不是可播放的媒体文件${status.failureDetail ? `（${status.failureDetail}）` : ''}。`,
+              `该文件存在，但不是可播放的媒体文件${facts.failureDetail ? `（${facts.failureDetail}）` : ''}。`,
             );
           } else {
             this.deps.showError?.(
-              status.message || '播放失败：文件无法加载或解码。',
+              facts.message || '播放失败：文件无法加载或解码。',
             );
           }
-        } else if (status.state === 'Ended') {
+        } else if (facts.isEnded) {
           this.deps.toast.push('播放结束。', 'ok');
-        } else if (status.state === 'FirstFrame') {
-          this.deps.toast.push(`首帧已输出（${labelFor(status.state)}）。`, 'ok');
+        } else if (facts.isFirstFrame) {
+          this.deps.toast.push(`首帧已输出（${labelFor(facts.state)}）。`, 'ok');
         }
         break;
       }

@@ -43,4 +43,31 @@
     <Reference Remove="Microsoft.Web.WebView2.Wpf" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The bundled libmpv runtime. Copied verbatim into the output so the host can load
+         it from its own directory (see Engine/LibmpvLocator.cs) and a double-clicked exe
+         needs no environment variables. PreserveNewest keeps an incremental build from
+         re-copying 120 MB on every compile.
+         Excluded from the assembly reference graph on purpose: libmpv is loaded at runtime
+         by absolute path, never linked against. -->
+    <Content Include="libmpv\libmpv-2.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The P0 UI, carried next to the executable as <out>\src\. UiRoot.Find checks this
+         sibling directory first, so a published build runs from anywhere instead of only
+         from inside the repository. The repository copy under ../../src stays the single
+         source of truth; this only mirrors it into the output, never back.
+         Linked rather than copied-with-path so every file lands under one src\ root. -->
+    <Content Include="..\..\src\**\*"
+             Exclude="..\..\src\**\*.tmp;..\..\src\**\*.log"
+             Link="src\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </Content>
+  </ItemGroup>
+
 </Project>

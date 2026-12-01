@@ -101,6 +101,34 @@ of this demo can be mistaken for real footage.
 | `aether-test-720p.vtt` / `.srt` | matching sidecar subtitles (SRT exercises conversion) |
 | `manifest.json` | sizes + SHA-256 |
 
+## Getting libmpv
+
+`libmpv-2.dll` is a ~120 MB third-party runtime and is **not** stored in Git —
+GitHub rejects files over 100 MB. It is published as a GitHub Release asset.
+
+After cloning:
+
+```powershell
+.\scripts\fetch-libmpv.ps1
+```
+
+The script downloads the DLL, verifies its SHA256
+(`94FB87247732C59915CD59808BC582E843A71C22214B7B6C1E5563AA8149CEF4`),
+and places it at `native/AetherPlayer.Host/libmpv/libmpv-2.dll` where the
+build expects it.
+
+If you already have a copy, put it there manually — the build only checks the
+path, and `dotnet build` will fail with MSB3030 if the file is missing.
+
+The Windows installer and the portable ZIP already bundle the DLL, so end users
+do not need to run this script.
+
+### Why not Git LFS
+
+LFS would work, but the download is metered against a 10 GiB/month allowance and
+silently degrades to pointer files when exceeded. A release asset has no such
+failure mode: the script verifies the hash and refuses to install a bad file.
+
 ## Project layout
 
 ```

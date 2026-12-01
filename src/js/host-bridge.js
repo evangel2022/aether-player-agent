@@ -33,10 +33,23 @@ function channel() {
 const RESPONSE_FOR_REQUEST = Object.freeze({
   'host.ping': 'host.pong',
   'host.getInfo': 'host.info',
+  'host.setFullscreen': 'host.windowStateReply',
+  'host.getWindowState': 'host.windowStateReply',
   'player.open': 'player.result',
   'player.pause': 'player.result',
   'player.resume': 'player.result',
   'player.stop': 'player.result',
+  'player.seek': 'player.result',
+  'player.setVolume': 'player.result',
+  'player.setMute': 'player.result',
+  'player.setRate': 'player.result',
+  'player.setLoop': 'player.result',
+  'player.setRotation': 'player.result',
+  'player.getTracks': 'player.tracks',
+  'player.selectAudioTrack': 'player.result',
+  'player.selectSubtitle': 'player.result',
+  'player.loadSubtitle': 'player.result',
+  'player.screenshot': 'player.result',
   'player.close': 'player.result',
   'player.getStatus': 'player.statusReply',
 });
@@ -175,10 +188,24 @@ export class HostBridge {
 
   ping() { return this.request('host.ping'); }
   getInfo() { return this.request('host.getInfo'); }
+  setFullscreen(fullscreen) { return this.request('host.setFullscreen', { fullscreen }); }
+  getWindowState() { return this.request('host.getWindowState'); }
   open(path) { return this.request('player.open', path ? { path } : {}); }
   pause() { return this.request('player.pause'); }
   resume() { return this.request('player.resume'); }
   stop() { return this.request('player.stop'); }
+  seek(positionSeconds) { return this.request('player.seek', { positionSeconds }); }
+  seekBy(deltaSeconds) { return this.request('player.seek', { deltaSeconds }); }
+  setVolume(volume) { return this.request('player.setVolume', { volume }); }
+  setMute(mute) { return this.request('player.setMute', { mute }); }
+  setRate(rate) { return this.request('player.setRate', { rate }); }
+  setLoop(loop) { return this.request('player.setLoop', { loop }); }
+  setRotation(degrees) { return this.request('player.setRotation', { degrees }); }
+  getTracks() { return this.request('player.getTracks'); }
+  selectAudioTrack(id) { return this.request('player.selectAudioTrack', { id }); }
+  selectSubtitle(id) { return this.request('player.selectSubtitle', { id }); }
+  loadSubtitle(path) { return this.request('player.loadSubtitle', { path }); }
+  screenshot(path) { return this.request('player.screenshot', path ? { path } : {}); }
   getStatus() { return this.request('player.getStatus'); }
 }
 

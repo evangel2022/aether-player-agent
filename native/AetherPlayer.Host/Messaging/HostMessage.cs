@@ -69,4 +69,5 @@ public static class HostErrorCodes
     public const string FileNotFound = "FILE_NOT_FOUND";
     public const string NotImplementedInThisStage = "NOT_IMPLEMENTED_IN_THIS_STAGE";
     public const string EngineDependencyNotConfigured = "ENGINE_DEPENDENCY_NOT_CONFIGURED";
+    public const string NoMediaLoaded = "NO_MEDIA_LOADED";
 }

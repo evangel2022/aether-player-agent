@@ -56,7 +56,9 @@ public sealed class HostForm : Form
             requestFileDialog: ChooseMediaFile,
             snapshotStatus: () => _engine.Snapshot(),
             requestPlayback: null,
-            requestOpenDialog: RequestOpenDialog);
+            requestOpenDialog: RequestOpenDialog,
+            requestFullscreen: SetNativeFullscreen,
+            currentFullscreen: () => _isFullscreen);
 
         Text = "Aether Player Agent";
         StartPosition = FormStartPosition.CenterScreen;
@@ -87,6 +89,135 @@ public sealed class HostForm : Form
         Load += OnFormLoad;
         FormClosed += OnFormClosed;
         Resize += OnFormResize;
+        KeyPreview = true;
+        KeyDown += OnFormKeyDown;
+    }
+
+    // ---------------------------------------------------------------- native fullscreen
+
+    /// <summary>Window geometry captured at the moment fullscreen was entered.</summary>
+    private sealed record WindowSnapshot(
+        FormWindowState State,
+        FormBorderStyle Border,
+        Rectangle Bounds,
+        bool TopMost);
+
+    private WindowSnapshot? _preFullscreen;
+    private bool _isFullscreen;
+
+    /// <summary>
+    /// The always-on-top flag to restore when leaving fullscreen.
+    ///
+    /// Pulled out as a pure function so the self-test can assert the restore rule without
+    /// creating a window: the previous implementation hardcoded <c>false</c>, which silently
+    /// dropped a caller's always-on-top setting.
+    /// </summary>
+    internal static bool RestoreTopMost(bool? snapshotTopMost) => snapshotTopMost ?? false;
+
+    /// <summary>True while the host window itself is fullscreen (not the page).</summary>
+    public bool IsFullscreen => _isFullscreen;
+
+    /// <summary>
+    /// Enters or leaves true native fullscreen.
+    ///
+    /// The page's Fullscreen API only scales the DOM inside a fixed native window, so the
+    /// video HWND kept its old size and the picture stayed boxed in the old client area.
+    /// This drives the actual Win32 window instead: border and caption are removed, the
+    /// window is pushed to the monitor bounds and marked topmost so the taskbar cannot
+    /// cover it.
+    ///
+    /// Re-entering while already fullscreen is a no-op, which keeps repeated clicks and
+    /// key repeats from stacking snapshots and losing the original geometry.
+    /// </summary>
+    public void SetNativeFullscreen(bool fullscreen)
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        if (fullscreen == _isFullscreen) return;
+
+        if (fullscreen)
+        {
+            _preFullscreen = new WindowSnapshot(
+                WindowState,
+                FormBorderStyle,
+                Bounds,
+                TopMost);
+
+            // Order matters: leave Maximized before clearing the border, or Windows keeps
+            // the restored-to-maximized geometry and the borderless window stops short of
+            // the screen edges.
+            if (WindowState == FormWindowState.Maximized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+
+            FormBorderStyle = FormBorderStyle.None;
+            TopMost = true;
+
+            var screen = Screen.FromControl(this);
+            Bounds = screen.Bounds;
+
+            _isFullscreen = true;
+            MessageLogLog($"fullscreen ON {screen.Bounds.Width}x{screen.Bounds.Height}");
+        }
+        else
+        {
+            var snapshot = _preFullscreen;
+            // Restore the window's own always-on-top flag, not a hardcoded false: a caller
+            // that had pinned the window before going fullscreen would otherwise silently
+            // lose that setting on exit.
+            TopMost = RestoreTopMost(snapshot?.TopMost);
+            FormBorderStyle = snapshot?.Border ?? FormBorderStyle.Sizable;
+
+            if (snapshot is not null)
+            {
+                Bounds = snapshot.Bounds;
+                if (snapshot.State == FormWindowState.Maximized)
+                {
+                    WindowState = FormWindowState.Maximized;
+                }
+            }
+
+            _preFullscreen = null;
+            _isFullscreen = false;
+            MessageLogLog("fullscreen OFF");
+        }
+
+        // The video surface follows the client area; a borderless window changes the client
+        // size by the caption and border, so re-sync before the next paint.
+        _videoHost.Resize(ClientSize.Width, ClientSize.Height);
+        _videoHost.SendToBack();
+
+        PushWindowState();
+    }
+
+    /// <summary>
+    /// Escape leaves fullscreen even when the page does not have focus (the video HWND can
+    /// hold it). Handled here so the shortcut works regardless of where the click landed.
+    /// </summary>
+    private void OnFormKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!_isFullscreen) return;
+        if (e.KeyCode != Keys.Escape) return;
+        e.Handled = true;
+        e.SuppressKeyPress = true;
+        SetNativeFullscreen(false);
+    }
+
+    private static void MessageLogLog(string message) => MessageLog.Add(message);
+
+    /// <summary>Tells the page what the window really is, so its button state matches.</summary>
+    private void PushWindowState()
+    {
+        PostToWeb(new HostResponse
+        {
+            Type = "host.windowState",
+            Payload = new
+            {
+                fullscreen = _isFullscreen,
+                clientWidth = ClientSize.Width,
+                clientHeight = ClientSize.Height,
+            },
+        });
     }
 
     /// <summary>True once WebView2 finished initialising and the UI was navigated to.</summary>
@@ -106,6 +237,20 @@ public sealed class HostForm : Form
         {
             _videoHost.Create(Handle, ClientSize.Width, ClientSize.Height);
             MessageLog.Add($"video hwnd = 0x{_videoHost.Handle:X}");
+
+            // The video surface is a raw Win32 window, so its keys never reach this form.
+            // Route Escape from there explicitly; leave fullscreen only, never enter it.
+            _videoHost.EscapeRequested = () =>
+            {
+                if (!_isFullscreen) return false;
+                // The subclass runs inside a native window procedure; marshal the actual
+                // window-state change onto the UI thread instead of doing it there.
+                BeginInvoke(new Action(() =>
+                {
+                    if (_isFullscreen) SetNativeFullscreen(false);
+                }));
+                return true;
+            };
         }
         catch (Exception ex)
         {
@@ -194,26 +339,36 @@ public sealed class HostForm : Form
     /// <summary>
     /// Starts the playback engine once the UI is up.
     ///
-    /// The libmpv library is located through <c>AETHER_LIBMPV_PATH</c>; nothing is embedded
-    /// in the binary, and the DLL is never copied into the build output. When the variable
-    /// is absent the host still runs -- playback commands report
-    /// ENGINE_DEPENDENCY_NOT_CONFIGURED.
+    /// libmpv is discovered by <see cref="LibmpvLocator"/>: the copy bundled next to the
+    /// executable is used by default, so a user double-clicking the host gets playback
+    /// with no configuration. <c>AETHER_LIBMPV_PATH</c> remains as a developer/diagnostic
+    /// override and wins when set. When nothing is found the host still runs -- playback
+    /// commands report ENGINE_DEPENDENCY_NOT_CONFIGURED, and the failure message lists the
+    /// paths that were probed so a broken deployment is diagnosable.
     /// </summary>
     private void TryStartEngine()
     {
-        var libraryPath = Environment.GetEnvironmentVariable(LibmpvPathVariable);
-        if (string.IsNullOrWhiteSpace(libraryPath))
+        var location = LibmpvLocator.ResolveForApplication();
+        if (!location.Found)
         {
-            MessageLog.Add($"! {LibmpvPathVariable} is not set; playback disabled.");
+            foreach (var candidate in location.Probed)
+            {
+                MessageLog.Add($"! probed {candidate.Path} (exists={candidate.Exists})");
+            }
+
+            MessageLog.Add("! libmpv not found; playback disabled.");
             PostToWeb(new HostResponse
             {
                 Type = "engine.unavailable",
                 Ok = false,
                 Code = HostErrorCodes.EngineDependencyNotConfigured,
-                Message = $"{LibmpvPathVariable} is not set. Playback is unavailable.",
+                Message = location.DescribeFailure(),
             });
             return;
         }
+
+        var libraryPath = location.Path!;
+        MessageLog.Add($"libmpv source = {location.Source} ({libraryPath})");
 
         var expectedHash = Environment.GetEnvironmentVariable(LibmpvHashVariable);
         try
@@ -327,6 +482,101 @@ public sealed class HostForm : Form
                 });
             }
         }));
+    }
+
+    // ---------------------------------------------------------------- external file opens
+
+    /// <summary>Files handed over on the command line or by a second launch, before the UI is ready.</summary>
+    private readonly List<string> _pendingFiles = new();
+
+    /// <summary>
+    /// Records files to open once the page has loaded. Called by Program before the window is
+    /// shown, because at that point the engine does not exist yet and WebView2 has no document
+    /// to receive a message.
+    /// </summary>
+    public void QueueInitialFiles(IReadOnlyList<string> files)
+    {
+        if (files is null) return;
+        foreach (var f in files)
+        {
+            if (!string.IsNullOrWhiteSpace(f))
+            {
+                _pendingFiles.Add(f);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Entry point for a second launch. Marshals onto the UI thread: the pipe listener runs on
+    /// its own thread and must never touch the engine or the window directly.
+    /// </summary>
+    public void EnqueueExternalFiles(IReadOnlyList<string> files)
+    {
+        if (files is null || files.Count == 0) return;
+
+        if (InvokeRequired)
+        {
+            try
+            {
+                BeginInvoke(new Action(() => EnqueueExternalFiles(files)));
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
+            {
+                // Window is closing; dropping the request is correct.
+            }
+            return;
+        }
+
+        if (IsDisposed) return;
+
+        QueueInitialFiles(files);
+        DrainPendingFiles();
+    }
+
+    /// <summary>
+    /// Opens whatever is queued. A request that arrives before the page finished loading is
+    /// held until the UI is ready.
+    /// </summary>
+    private void DrainPendingFiles()
+    {
+        if (_pendingFiles.Count == 0) return;
+        // _initialized flips once the page completed navigation, and the engine only starts
+        // after that. Opening before the handle exists would be rejected by MpvEngine.Open.
+        if (!_initialized) return;
+        if (!_engine.IsConnected) return;
+
+        // The first queued file is the one the user meant to watch.
+        var first = _pendingFiles[0];
+        var all = _pendingFiles.ToArray();
+        _pendingFiles.Clear();
+
+        try
+        {
+            if (!File.Exists(first))
+            {
+                MessageLog.Add($"! file not found: {first}");
+                PostToWeb(new HostResponse
+                {
+                    Type = "host.error",
+                    Ok = false,
+                    Code = HostErrorCodes.InternalError,
+                    Message = $"File not found: {Path.GetFileName(first)}",
+                });
+                return;
+            }
+
+            if (!_engine.Open(first))
+            {
+                MessageLog.Add($"! engine rejected external open: {first}");
+                return;
+            }
+
+            MessageLog.Add($"+ opened from shell: {first} ({all.Length} file(s))");
+        }
+        catch (Exception ex)
+        {
+            MessageLog.Add($"! external open failed: {ex.GetType().Name}");
+        }
     }
 
     private void OnEngineStatusChanged(EngineStatus status)
@@ -482,6 +732,9 @@ public sealed class HostForm : Form
 
         // Bring the engine up only after the UI can receive status messages.
         TryStartEngine();
+
+        // Shell-opened files waited for both the page and the engine; drain them now.
+        DrainPendingFiles();
     }
 
     /// <summary>
@@ -509,6 +762,30 @@ public sealed class HostForm : Form
         PostToWeb(response);
     }
 
+    /// <summary>
+    /// Wire naming for messages sent to the page.
+    ///
+    /// Every payload the page consumes is camelCase (it is JavaScript). The strongly-typed
+    /// <c>EngineStatus</c> record is the one payload whose properties are PascalCase, so
+    /// without this policy the page read <c>status.state</c> and got <c>undefined</c> --
+    /// the empty-state panel never went away while video played underneath it.
+    ///
+    /// Scope is deliberately narrow: this instance is used ONLY for the WebView2 outbound
+    /// call in <see cref="PostToWeb"/>. Inbound deserialization keeps its own defaults, and
+    /// <c>[JsonPropertyName]</c> on <see cref="HostResponse"/> still pins the envelope keys
+    /// (v / type / ok / code / message / payload) regardless of this policy.
+    /// </summary>
+    private static readonly System.Text.Json.JsonSerializerOptions WebJson = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+    };
+
+    /// <summary>
+    /// The exact options used on the WebView2 wire, exposed so the self-test asserts the
+    /// real contract instead of a parallel copy that could drift from it.
+    /// </summary>
+    internal static System.Text.Json.JsonSerializerOptions WebWireOptions => WebJson;
+
     /// <summary>Sends a response back to the page using the WebView2 JSON message channel.</summary>
     public void PostToWeb(HostResponse response)
     {
@@ -517,7 +794,7 @@ public sealed class HostForm : Form
             return;
         }
 
-        var json = System.Text.Json.JsonSerializer.Serialize(response);
+        var json = System.Text.Json.JsonSerializer.Serialize(response, WebJson);
         _webView.CoreWebView2.PostWebMessageAsJson(json);
         MessageLog.Add("-> " + response.Type + " ok=" + response.Ok);
     }

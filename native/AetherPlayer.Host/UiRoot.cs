@@ -1,4 +1,4 @@
-﻿namespace AetherPlayer.Host;
+namespace AetherPlayer.Host;
 
 /// <summary>
 /// Locates the P0 UI on disk and describes how it is served to WebView2.
@@ -26,13 +26,27 @@ public static class UiRoot
     public const string EntryPoint = "index.html";
 
     /// <summary>
-    /// Resolves the served UI directory (<c>&lt;repo&gt;/src</c>) by walking upwards from the
-    /// host executable until a directory containing the entry point is found.
+    /// Resolves the served UI directory by checking, in order:
+    ///  1. <c>&lt;exe dir&gt;\src\index.html</c> -- the shipped layout, where the UI folder
+    ///     is carried next to the executable and there is no repository above it;
+    ///  2. each ancestor of the executable, for a repository-rooted run in which the exe
+    ///     lives under <c>bin\&lt;Config&gt;\net10.0-windows\win-x64</c>.
+    ///
+    /// The shipped layout is checked first because it is the only one that survives the
+    /// exe being copied out of the repository, and because a nested <c>src</c> inside a
+    /// build output must never win over the sibling copy that was shipped with it.
     /// </summary>
     /// <returns>The absolute <c>src</c> directory, or <c>null</c> when none is found.</returns>
     public static string? Find(string? executableDirectory = null)
     {
         var start = executableDirectory ?? AppContext.BaseDirectory;
+
+        var shipped = Path.Combine(start, ServedDirectory, EntryPoint);
+        if (File.Exists(shipped))
+        {
+            return Path.GetFullPath(Path.Combine(start, ServedDirectory));
+        }
+
         foreach (var candidate in EnumerateCandidates(start))
         {
             var served = Path.Combine(candidate, ServedDirectory);

@@ -8,6 +8,12 @@ namespace AetherPlayer.Host.Engine;
 /// The window is a plain child of the host form. It is kept BELOW the WebView2 sibling so
 /// the P0 control bar (which lives in the page) stays visible; the page itself is made
 /// transparent so the video shows through.
+///
+/// Key handling: this window is a raw Win32 <c>STATIC</c>, not a WinForms <c>Control</c>,
+/// so the form's <c>KeyPreview</c> never sees its keys. When the video surface holds focus
+/// the keystrokes go to the default static window procedure and are discarded. Subclassing
+/// via <see cref="NativeWindow"/> fixes that for the handful of keys the host cares about
+/// while forwarding everything else untouched.
 /// </summary>
 internal sealed class VideoHost : IDisposable
 {
@@ -55,6 +61,8 @@ internal sealed class VideoHost : IDisposable
         // (which carries the P0 UI) draws on top of it.
         NativeMethods.SetWindowPos(_hwnd, NativeMethods.HWND_BOTTOM, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
+        AttachSubclass();
     }
 
     /// <summary>Resizes the surface to fill the parent's client area.</summary>
@@ -78,12 +86,75 @@ internal sealed class VideoHost : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+
+        // Remove the subclass BEFORE destroying the window: restoring the original window
+        // procedure afterwards would let a pending message invoke a handler whose window is
+        // already gone. ReleaseHandle() performs the restore.
+        _subclass?.ReleaseHandle();
+        _subclass = null;
+
         if (_hwnd != IntPtr.Zero && NativeMethods.IsWindow(_hwnd))
         {
             NativeMethods.DestroyWindow(_hwnd);
         }
         _hwnd = IntPtr.Zero;
         _parent = IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// Raised on the UI thread when Escape is pressed while the video surface has focus.
+    /// The handler must return true to report the key as handled.
+    /// </summary>
+    public Func<bool>? EscapeRequested { get; set; }
+
+    private VideoSurfaceSubclass? _subclass;
+
+    private void AttachSubclass()
+    {
+        _subclass = new VideoSurfaceSubclass(this);
+        _subclass.AssignHandle(_hwnd);
+    }
+
+    /// <summary>
+    /// Minimal window-procedure interception for the video surface.
+    ///
+    /// <see cref="NativeWindow"/> is used instead of a hand-rolled SetWindowLongPtr so the
+    /// delegate stays rooted for the lifetime of the handle and <c>ReleaseHandle()</c>
+    /// restores the original procedure deterministically.
+    /// </summary>
+    private sealed class VideoSurfaceSubclass(VideoHost owner) : System.Windows.Forms.NativeWindow
+    {
+        private const int WM_KEYDOWN = 0x0100;
+        private const int WM_SYSKEYDOWN = 0x0104;
+        private const int VK_ESCAPE = 0x1B;
+
+        protected override void WndProc(ref System.Windows.Forms.Message m)
+        {
+            // Only the two key-down shapes are inspected. Everything else -- painting,
+            // layout, mouse, libmpv's own messages -- goes straight to the original
+            // procedure, so rendering and input behaviour are unchanged.
+            if (m.Msg is WM_KEYDOWN or WM_SYSKEYDOWN && (int)m.WParam == VK_ESCAPE)
+            {
+                var handled = false;
+                try
+                {
+                    handled = owner.EscapeRequested?.Invoke() ?? false;
+                }
+                catch
+                {
+                    // A failure while leaving fullscreen must not take down the message
+                    // loop; fall through and let the default handling run.
+                    handled = false;
+                }
+
+                if (handled)
+                {
+                    return; // swallow: nothing downstream needs this key
+                }
+            }
+
+            base.WndProc(ref m);
+        }
     }
 
     private static class NativeMethods

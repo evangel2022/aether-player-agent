@@ -91,8 +91,26 @@ internal static unsafe partial class MpvNative
     [UnmanagedCallConv(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     internal static partial int mpv_set_wakeup_callback(IntPtr ctx, IntPtr callback, IntPtr data);
 
+    // ---------------------------------------------------------------- property observation
+    //
+    // Observation is what keeps the UI honest without polling: libmpv pushes a
+    // MPV_EVENT_PROPERTY_CHANGE whenever an observed property actually changes, so the
+    // host never has to sample time-pos on a timer.
+    [LibraryImport(LibraryName, EntryPoint = "mpv_observe_property")]
+    [UnmanagedCallConv(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    internal static partial int mpv_observe_property(IntPtr ctx, ulong replyUserdata, byte* name, int format);
+
+    [LibraryImport(LibraryName, EntryPoint = "mpv_unobserve_property")]
+    [UnmanagedCallConv(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    internal static partial int mpv_unobserve_property(IntPtr ctx, ulong replyUserdata);
+
     // ---------------------------------------------------------------- structs / enums
     internal enum MpvFormat { None = 0, String = 1, Flag = 3, Int64 = 4, Double = 5, Node = 6 }
+
+    internal const int FORMAT_NONE = 0;
+    internal const int FORMAT_FLAG = 3;
+    internal const int FORMAT_INT64 = 4;
+    internal const int FORMAT_DOUBLE = 5;
 
     /// <summary>client.h: { int event_id; int64_t reply_userdata; void *data; } -- 24 bytes on x64.</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -124,6 +142,19 @@ internal static unsafe partial class MpvNative
         public int LogLevel;
     }
 
+    /// <summary>
+    /// client.h: struct mpv_event_property { const char *name; mpv_format format; void *data; }
+    ///
+    /// On x64 the enum is 4 bytes followed by 4 bytes of padding before the pointer.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MpvEventProperty
+    {
+        public IntPtr Name;
+        public int Format;
+        public IntPtr Data;
+    }
+
     /// <summary>client.h: enum mpv_end_file_reason.</summary>
     internal const int END_FILE_EOF = 0;
     internal const int END_FILE_STOP = 2;
@@ -142,6 +173,7 @@ internal static unsafe partial class MpvNative
     internal const int EVENT_VIDEO_RECONFIG = 17;
     internal const int EVENT_AUDIO_RECONFIG = 18;
     internal const int EVENT_PLAYBACK_RESTART = 21;
+    internal const int EVENT_PROPERTY_CHANGE = 22;
 
     internal static string EventName(int id) => id switch
     {
@@ -155,6 +187,7 @@ internal static unsafe partial class MpvNative
         EVENT_VIDEO_RECONFIG => "video-reconfig",
         EVENT_AUDIO_RECONFIG => "audio-reconfig",
         EVENT_PLAYBACK_RESTART => "playback-restart",
+        EVENT_PROPERTY_CHANGE => "property-change",
         _ => $"event-{id}",
     };
 
